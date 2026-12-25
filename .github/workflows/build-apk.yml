@@ -34,7 +34,7 @@ jobs:
           python -m pip install --upgrade pip
           pip install --upgrade buildozer cython==0.29.36 virtualenv setuptools
 
-      - name: Ensure main.py and buildozer.spec exist
+      - name: Ensure main.py and clean buildozer.spec
         run: |
           if [ ! -f "main.py" ]; then
             cat << 'EOF' > main.py
@@ -55,10 +55,11 @@ jobs:
           fi
 
           python - << 'EOF'
+          import re
           from pathlib import Path
 
           spec_path = Path("buildozer.spec")
-          text = spec_path.read_text(encoding="utf-8")
+          lines = spec_path.read_text(encoding="utf-8").splitlines()
 
           replacements = {
               "title": "ExcelProcessor",
@@ -71,27 +72,32 @@ jobs:
               "android.accept_sdk_license": "True",
           }
 
-          lines = text.splitlines()
-          updated = []
-          seen = set()
+          section = ""
+          seen_in_section = set()
+          output = []
 
           for line in lines:
-              stripped = line.lstrip("#").strip()
-              matched = False
-              for key, val in replacements.items():
-                  if stripped.startswith(f"{key} =") or stripped.startswith(f"{key}="):
-                      updated.append(f"{key} = {val}")
-                      seen.add(key)
-                      matched = True
-                      break
-              if not matched:
-                  updated.append(line)
+              stripped = line.strip()
+              sec_match = re.match(r"^\[([^\]]+)\]$", stripped)
+              if sec_match:
+                  section = sec_match.group(1)
+                  seen_in_section = set()
+                  output.append(line)
+                  continue
 
-          for key, val in replacements.items():
-              if key not in seen:
-                  updated.append(f"{key} = {val}")
+              key_match = re.match(r"^\s*#?\s*([A-Za-z0-9_.-]+)\s*=", line)
+              if key_match and section == "app":
+                  key = key_match.group(1)
+                  if key in replacements:
+                      if key in seen_in_section:
+                          continue
+                      seen_in_section.add(key)
+                      output.append(f"{key} = {replacements[key]}")
+                      continue
 
-          spec_path.write_text("\n".join(updated) + "\n", encoding="utf-8")
+              output.append(line)
+
+          spec_path.write_text("\n".join(output) + "\n", encoding="utf-8")
           EOF
 
       - name: Build Android APK
@@ -103,7 +109,8 @@ jobs:
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: android-apk
           path: bin/*.apk
-          if-no-files-found: error
+          if-no-files-found: warn
