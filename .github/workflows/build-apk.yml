@@ -52,15 +52,53 @@ jobs:
 
           if [ ! -f "buildozer.spec" ]; then
             buildozer init
-            sed -i 's/^title = .*/title = ExcelProcessor/' buildozer.spec
-            sed -i 's/^package.name = .*/package.name = excelprocessor/' buildozer.spec
-            sed -i 's/^package.domain = .*/package.domain = org.example/' buildozer.spec
-            sed -i 's/^# (android.accept_sdk_license = True)/android.accept_sdk_license = True/' buildozer.spec
           fi
+
+          python - << 'EOF'
+          from pathlib import Path
+
+          spec_path = Path("buildozer.spec")
+          text = spec_path.read_text(encoding="utf-8")
+
+          replacements = {
+              "title": "ExcelProcessor",
+              "package.name": "excelprocessor",
+              "package.domain": "org.example",
+              "android.api": "35",
+              "android.minapi": "21",
+              "android.ndk": "27.3.13750724",
+              "android.build_tools_version": "35.0.0",
+              "android.accept_sdk_license": "True",
+          }
+
+          lines = text.splitlines()
+          updated = []
+          seen = set()
+
+          for line in lines:
+              stripped = line.lstrip("#").strip()
+              matched = False
+              for key, val in replacements.items():
+                  if stripped.startswith(f"{key} =") or stripped.startswith(f"{key}="):
+                      updated.append(f"{key} = {val}")
+                      seen.add(key)
+                      matched = True
+                      break
+              if not matched:
+                  updated.append(line)
+
+          for key, val in replacements.items():
+              if key not in seen:
+                  updated.append(f"{key} = {val}")
+
+          spec_path.write_text("\n".join(updated) + "\n", encoding="utf-8")
+          EOF
 
       - name: Build Android APK
         env:
           BUILDOZER_WARN_ON_ROOT: "0"
+          JAVA_HOME: /usr/lib/jvm/temurin-17-jdk-amd64
+          PATH: /usr/lib/jvm/temurin-17-jdk-amd64/bin:/opt/hostedtoolcache/Python/3.10.22/x64/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
         run: buildozer android debug
 
       - name: Upload APK artifact
